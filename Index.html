@@ -1,0 +1,200 @@
+ 
+<!DOCTYPE html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOSE. — Истории моего носа</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:760px;padding:24px;background:#181417;color:#eee5df;font:16px system-ui}
+h1{font:54px Georgia;margin:12px 0;color:#e5c4ad}
+h2{font:26px Georgia}
+small,label{color:#c8aeb4}
+input,textarea,select,button{font:inherit;border:1px solid #60404c;border-radius:10px;padding:12px;background:#251d22;color:#fff;width:100%;margin:5px 0 14px}
+textarea{min-height:85px}
+button{background:#733449;cursor:pointer}
+article,form{background:#21191e;border:1px solid #49303b;border-radius:16px;padding:18px;margin:15px 0}
+img{max-width:100%;max-height:240px;border-radius:10px}
+p{white-space:pre-wrap;overflow-wrap:anywhere}
+.secondary{background:transparent}
+summary{cursor:pointer;color:#e5c4ad}
+</style>
+<h1>NOSE.</h1>
+<small>ЛИЧНЫЙ АРХИВ · ИСТОРИИ МОЕГО НОСА</small>
+<p>Не просто ноты. Места, чувства и воспоминания.</p>
+<button id="add">+ Новый аромат</button>
+<input id="search" placeholder="Поиск по коллекции">
+<select id="filter">
+<option>Все</option>
+<option>Коллекция</option>
+<option>Пробник</option>
+<option>Хочу попробовать</option>
+</select>
+<form id="editor" hidden>
+<h2>Карточка аромата</h2>
+<div id="fields"></div>
+<label>Фото флакона
+<input type="file" id="photo" accept="image/*">
+</label>
+<button>Сохранить</button>
+<button type="button" class="secondary" id="cancel">Отмена</button>
+</form>
+<div id="cards"></div>
+<button class="secondary" id="backup">Экспорт архива (JSON)</button>
+<label>Восстановить архив
+<input type="file" id="restore" accept=".json">
+</label>
+<small>Записи хранятся в этом браузере. Регулярно экспортируй архив.</small>
+<script>
+const $=id=>document.getElementById(id);
+const specs=[
+['name','Название'],
+['brand','Бренд'],
+['year','Год выпуска'],
+['author','Парфюмер'],
+['status','Статус'],
+['official','Оригинальная история и вдохновение'],
+['source','Источник истории (ссылка)'],
+['notes','Официальные ноты'],
+['first','Первые минуты'],
+['heart','Через час'],
+['base','Через несколько часов'],
+['nose','Что чувствует мой нос'],
+['story','Моя история и ассоциации'],
+['rating','Оценка от 0 до 10']
+];
+let data=[],editing=null,pic='';
+try{
+data=JSON.parse(localStorage.getItem('nose-v1')||'[]')
+}catch(e){}
+for(const [key,label] of specs){
+let l=document.createElement('label');
+l.textContent=label;
+let el=document.createElement(
+['official','notes','first','heart','base','nose','story'].includes(key)
+?'textarea':key==='status'?'select':'input');
+el.id='f_'+key;
+if(key==='status')
+for(const s of ['Коллекция','Пробник','Хочу попробовать'])
+el.add(new Option(s,s));
+if(key==='name')el.required=true;
+if(key==='rating'){
+el.type='number';
+el.min=0;
+el.max=10;
+el.step=.5
+}
+l.append(el);
+$('fields').append(l)
+}
+function save(next){
+try{
+localStorage.setItem('nose-v1',JSON.stringify(next));
+data=next;
+return true
+}catch(e){
+alert('Не удалось сохранить. Возможно, хранилище недоступно или заполнено.');
+return false
+}
+}
+function openCard(item){
+editing=item?.id||null;
+pic=item?.photo||'';
+for(const [k] of specs)
+$('f_'+k).value=item?.[k]||(k==='status'?'Пробник':'');
+$('photo').value='';
+$('editor').hidden=false;
+$('editor').scrollIntoView()
+}
+$('add').onclick=()=>openCard();
+$('cancel').onclick=()=>$('editor').hidden=true;
+$('editor').onsubmit=async e=>{
+e.preventDefault();
+let item={id:editing||Date.now().toString(),photo:pic};
+for(const [k] of specs)item[k]=$('f_'+k).value;
+let f=$('photo').files[0];
+if(f){
+try{
+let bmp=await createImageBitmap(f);
+let c=document.createElement('canvas');
+let scale=Math.min(1,700/Math.max(bmp.width,bmp.height));
+c.width=bmp.width*scale;
+c.height=bmp.height*scale;
+c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+item.photo=c.toDataURL('image/jpeg',.75)
+}catch(e){
+alert('Не удалось прочитать фото.');
+return
+}
+}
+if(save([item,...data.filter(x=>x.id!==item.id)])){
+$('editor').hidden=true;
+render()
+}
+};
+function node(tag,t,parent){
+let n=document.createElement(tag);
+n.textContent=t;
+parent.append(n);
+return n
+}
+function render(){
+let root=$('cards');
+root.replaceChildren();
+let q=$('search').value.toLowerCase();
+let filter=$('filter').value;
+let list=data.filter(x=>
+(filter==='Все'||x.status===filter)&&
+specs.some(([k])=>String(x[k]||'').toLowerCase().includes(q)));
+node('small',list.length+' ароматов',root);
+for(const x of list){
+let a=node('article','',root);
+if(x.photo&&x.photo.startsWith('data:image/')){
+let im=document.createElement('img');
+im.src=x.photo;
+a.append(im)
+}
+node('h2',x.name,a);
+node('small',[x.brand,x.status,
+x.rating!==''&&x.rating!=null?x.rating+'/10':'']
+.filter(Boolean).join(' · '),a);
+if(x.story)node('p',x.story,a);
+let d=node('details','',a);
+node('summary','Подробнее',d);
+for(const [k,l] of specs)
+if(x[k]&&!['name','brand','status','rating','story'].includes(k)){
+node('small',l,d);
+node('p',x[k],d)
+}
+node('button','Редактировать',a).onclick=()=>openCard(x);
+let del=node('button','Удалить',a);
+del.className='secondary';
+del.onclick=()=>{
+if(confirm('Удалить аромат?')&&
+save(data.filter(y=>y.id!==x.id)))render()
+}
+}
+}
+$('search').oninput=render;
+$('filter').onchange=render;
+$('backup').onclick=()=>{
+let a=document.createElement('a');
+a.href=URL.createObjectURL(new Blob(
+[JSON.stringify(data,null,2)],{type:'application/json'}));
+a.download='NOSE-backup.json';
+a.click();
+setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+};
+$('restore').onchange=async()=>{
+try{
+let v=JSON.parse(await $('restore').files[0].text());
+if(!Array.isArray(v)||!v.every(x=>x&&
+typeof x.id==='string'&&typeof x.name==='string'))throw Error();
+if(confirm('Заменить текущий архив импортированным?')&&save(v))render()
+}catch(e){
+alert('Неверный файл архива.')
+}
+};
+render();
+</script>
+</html>
